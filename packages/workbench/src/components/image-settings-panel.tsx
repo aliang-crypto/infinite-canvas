@@ -125,6 +125,7 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
                             </button>
                         ))}
                     </div>
+                    <CustomRatioInput theme={theme} currentRatio={selectedRatio} onApply={selectRatio} />
                 </div>}
             <div className="flex items-center gap-3">
                 <div className="shrink-0"><SettingTitle color={theme.node.muted}>透明背景</SettingTitle></div>
@@ -234,4 +235,33 @@ function SettingTitle({ children, color }: { children: string; color: string }) 
 
 function alignDimension(value: number, enabled: boolean) {
     return enabled ? Math.ceil(value / DIMENSION_STEP) * DIMENSION_STEP : value;
+}
+
+export function CustomRatioInput({ theme, currentRatio, onApply }: { theme: CanvasTheme; currentRatio: string; onApply: (ratio: string) => void }) {
+    const parsed = parseAspectRatio(currentRatio);
+    const [width, setWidth] = useState("");
+    const [height, setHeight] = useState("");
+    const apply = () => {
+        const w = Number(width);
+        const h = Number(height);
+        if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return;
+        if (Number.isInteger(w) && Number.isInteger(h)) {
+            let divisor = w;
+            let remainder = h;
+            while (remainder) [divisor, remainder] = [remainder, divisor % remainder];
+            onApply(`${w / divisor}:${h / divisor}`);
+        } else {
+            onApply(`${w}:${h}`);
+        }
+    };
+    const inputClass = "h-9 min-w-0 flex-1 rounded-xl px-2 text-center text-sm outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none";
+    return (
+        <div className="flex items-center gap-2" onMouseDown={(event) => event.stopPropagation()}>
+            <span className="shrink-0 text-xs font-medium" style={{ color: theme.node.muted }}>自定义比例</span>
+            <input type="number" min={0} step="any" aria-label="自定义比例宽" placeholder={parsed ? String(parsed.width) : "宽"} value={width} onChange={(event) => setWidth(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") apply(); }} className={inputClass} style={{ background: theme.node.fill, color: theme.node.text }} />
+            <span style={{ color: theme.node.muted }}>:</span>
+            <input type="number" min={0} step="any" aria-label="自定义比例高" placeholder={parsed ? String(parsed.height) : "高"} value={height} onChange={(event) => setHeight(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") apply(); }} className={inputClass} style={{ background: theme.node.fill, color: theme.node.text }} />
+            <button type="button" onClick={apply} className="h-9 shrink-0 cursor-pointer rounded-full border px-3 text-sm transition hover:opacity-80" style={{ borderColor: theme.node.stroke, color: theme.node.text }}>应用</button>
+        </div>
+    );
 }
