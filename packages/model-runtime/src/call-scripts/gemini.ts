@@ -25,16 +25,21 @@ const parts = [
     )),
 ];
 const { count, ratio, resolution, size } = options;
-const supportedRatios = ["1:1", "1:4", "1:8", "2:3", "3:2", "3:4", "4:1", "4:3", "4:5", "5:4", "8:1", "9:16", "16:9", "21:9"];
 let aspectRatio;
 if (ratio) {
     const [width, height] = ratio.split(":").map(Number);
-    const target = width / height;
-    aspectRatio = supportedRatios.reduce((best, item) => {
-        const [currentWidth, currentHeight] = item.split(":").map(Number);
-        const [bestWidth, bestHeight] = best.split(":").map(Number);
-        return Math.abs(currentWidth / currentHeight - target) < Math.abs(bestWidth / bestHeight - target) ? item : best;
-    });
+    if (width > 0 && height > 0) {
+        if (Number.isInteger(width) && Number.isInteger(height)) {
+            let divisor = width;
+            let remainder = height;
+            while (remainder) {
+                [divisor, remainder] = [remainder, divisor % remainder];
+            }
+            aspectRatio = width / divisor + ":" + height / divisor;
+        } else {
+            aspectRatio = ratio;
+        }
+    }
 }
 let imageSize = resolution;
 if (!imageSize && size) {
