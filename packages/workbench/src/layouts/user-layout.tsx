@@ -24,7 +24,7 @@ import { usePluginStore } from "@workbench/stores/use-plugin-store";
 import { usePluginViewScope } from "@workbench/hooks/use-plugin-view-scope";
 
 const brand = <Link to="/" className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap text-base font-medium tracking-tight">
-    <img src="/logo.png" alt="SZCY CANVAS" className="hidden size-6 object-contain dark:block" /><img src="/logo-dark.png" alt="" className="size-6 object-contain dark:hidden" />SZCY CANVAS
+    <img src="/szcy-logo.png" alt="SZCY CANVAS" className="hidden size-6 object-contain dark:block" /><img src="/szcy-logo-dark.png" alt="" className="size-6 object-contain dark:hidden" />SZCY CANVAS
 </Link>;
 
 type NavigationEntry = Omit<PluginLayoutProps["items"][number], "label"> & {
