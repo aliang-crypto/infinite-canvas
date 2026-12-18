@@ -76,11 +76,9 @@ const results = await Promise.all(
         if (data.error || data.promptFeedback?.blockReason) {
             throw new Error(data.error?.message || "请求被模型拦截：" + data.promptFeedback.blockReason);
         }
-        if (!data.candidates?.length) {
-            throw new Error("模型未返回图片" + (aspectRatio ? "（比例 " + aspectRatio + "，该模型可能不支持此比例，请换比例或换模型重试）" : ""));
-        }
-        return data.candidates
-            .flatMap((candidate) => candidate.content.parts)
+        const candidates = data.candidates || [];
+        const generated = candidates
+            .flatMap((candidate) => candidate.content?.parts || [])
             .flatMap((part) => {
                 const inline = part.inlineData || part.inline_data;
                 if (inline) {
@@ -93,13 +91,24 @@ const results = await Promise.all(
                 }
                 return part.fileData?.fileUri ? [part.fileData.fileUri] : [];
             });
+        if (!generated.length) {
+            const reason = candidates.map((candidate) => candidate.finishReason).filter(Boolean).join("、");
+            const text = candidates
+                .flatMap((candidate) => candidate.content?.parts || [])
+                .map((part) => part.text)
+                .filter(Boolean)
+                .join(" ")
+                .slice(0, 300);
+            throw new Error(
+                "模型未返回图片" +
+                    (reason ? "（finishReason: " + reason + "）" : "") +
+                    (text ? "：" + text : aspectRatio ? "，比例 " + aspectRatio + "，请换比例或换模型重试" : ""),
+            );
+        }
+        return generated;
     }),
 );
-const images = results.flat();
-if (!images.length) {
-    throw new Error("模型未返回图片" + (aspectRatio ? "（比例 " + aspectRatio + "，该模型可能不支持此比例，请换比例或换模型重试）" : ""));
-}
-return images;`),
+return results.flat();`),
     },
     {
         id: "gemini-text",
