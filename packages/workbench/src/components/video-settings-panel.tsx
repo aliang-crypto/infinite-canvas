@@ -7,6 +7,7 @@ import { normalizeGenerationOptions, visibleOptions } from "@workbench/lib/gener
 import { clampVideoSeconds, computeVideoSize, inferVideoRatio, parseAspectRatio, parseVideoResolution, readVideoDimensions, VIDEO_SECONDS_MAX, VIDEO_SECONDS_MIN, videoRatioOptions } from "@workbench/lib/media-size";
 import { ArrowLeftRight } from "lucide-react";
 import { type AiConfig } from "@workbench/stores/use-config-store";
+import { CustomRatioInput } from "@workbench/components/image-settings-panel";
 
 const videoModeOptions = [
     { value: "frames", label: "首尾帧模式" },
@@ -86,6 +87,7 @@ export function VideoSettingsPanel({ config, onConfigChange, theme, showTitle = 
                         </button>
                     ))}
                 </div>
+                <CustomRatioInput theme={theme} currentRatio={selectedRatio} onApply={(ratio) => applySize(resolution, ratio)} />
             </SettingGroup>
             <SettingGroup title="秒数" color={theme.node.muted}>
                 <div className="flex items-center gap-3" onMouseDown={(event) => event.stopPropagation()}>
