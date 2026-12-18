@@ -11,7 +11,6 @@ import type { ReferenceImage } from "@workbench/types/image";
 
 const DEFAULT_IMAGE_SHORT_SIDE = 1024;
 const IMAGE_SIZE_STEP = 16;
-const IMAGE_MAX_RATIO = 3;
 
 /** Map a bare ratio such as "1:1" to an explicit pixel dimension like "1024x1024". */
 function resolveSize(ratio: string): string {
@@ -37,9 +36,7 @@ function parseRatioValue(value: string) {
 }
 
 function parseImageRatio(value: string) {
-    const ratio = parseRatioValue(value);
-    if (Math.max(ratio.width, ratio.height) / Math.min(ratio.width, ratio.height) > IMAGE_MAX_RATIO) throw new Error("图像宽高比不能超过 3:1，请调整尺寸");
-    return ratio;
+    return parseRatioValue(value);
 }
 
 function parseImageDimensions(value: string) {
