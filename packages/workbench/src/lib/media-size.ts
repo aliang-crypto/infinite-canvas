@@ -9,12 +9,40 @@ export const mediaRatioOptions = [
     { value: "9:16", width: 9, height: 16 },
     { value: "21:9", width: 21, height: 9 },
     { value: "9:21", width: 9, height: 21 },
+    { value: "auto", width: 0, height: 0 },
+] as const;
+
+/** 极端比例不进通用预设，只在模型支持时额外显示（见 modelRatioSupport）。 */
+export const extremeRatioOptions = [
     { value: "4:1", width: 4, height: 1 },
     { value: "1:4", width: 1, height: 4 },
     { value: "8:1", width: 8, height: 1 },
     { value: "1:8", width: 1, height: 8 },
-    { value: "auto", width: 0, height: 0 },
 ] as const;
+
+/**
+ * 模型 → 额外支持的比例映射，集中一处维护：新模型支持极端比例时在这里加一条。
+ * pattern 匹配归一化后的模型名（去掉分组前缀与 models/ 前缀、转小写）。
+ * 未命中的模型只显示通用预设；自定义比例输入不受此映射限制。
+ */
+export const modelRatioSupport: Record<"image" | "video", { pattern: RegExp; ratios: string[] }[]> = {
+    image: [
+        // nano-banana-2.1 / nano-banana-3（含 gemini- 前缀等同名变体）官方支持极端比例；
+        // gemini-3-pro-image 不支持，不在此列。
+        { pattern: /nano-banana-(?:2\.1|3)(?![\d.])/, ratios: ["4:1", "1:4", "8:1", "1:8"] },
+    ],
+    video: [],
+};
+
+export function extraRatiosForModel(kind: "image" | "video", model: string | undefined) {
+    const name = String(model || "").split("::").pop()!.replace(/^models\//, "").toLowerCase();
+    if (!name) return [];
+    return modelRatioSupport[kind].filter((item) => item.pattern.test(name)).flatMap((item) => item.ratios);
+}
+
+export function isExtremeRatio(value: string) {
+    return extremeRatioOptions.some((item) => item.value === value);
+}
 
 export const imageSizePresets: Record<string, Record<string, string>> = {
     "1k": { "1:1": "1024x1024", "2:1": "1536x768", "2:3": "1024x1536", "3:2": "1536x1024", "4:3": "1024x768", "3:4": "768x1024", "16:9": "1536x864", "9:16": "864x1536", "21:9": "2016x864", "9:21": "864x2016", "4:1": "1536x384", "1:4": "384x1536", "8:1": "1536x192", "1:8": "192x1536" },
@@ -44,10 +72,6 @@ export const videoRatioOptions = [
     { value: "16:9", width: 16, height: 9 },
     { value: "9:16", width: 9, height: 16 },
     { value: "21:9", width: 21, height: 9 },
-    { value: "4:1", width: 4, height: 1 },
-    { value: "1:4", width: 1, height: 4 },
-    { value: "8:1", width: 8, height: 1 },
-    { value: "1:8", width: 1, height: 8 },
     { value: "auto", width: 0, height: 0 },
 ] as const;
 

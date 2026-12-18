@@ -1,10 +1,10 @@
-import { type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, useRef, useState } from "react";
+import { type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { Slider } from "radix-ui";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@infinite-canvas/plugin-sdk/ui/tooltip";
 
 import { type CanvasTheme } from "@workbench/lib/canvas-theme";
 import { normalizeGenerationOptions, visibleOptions } from "@workbench/lib/generation-options";
-import { clampVideoSeconds, computeVideoSize, inferVideoRatio, parseAspectRatio, parseVideoResolution, readVideoDimensions, VIDEO_SECONDS_MAX, VIDEO_SECONDS_MIN, videoRatioOptions } from "@workbench/lib/media-size";
+import { clampVideoSeconds, computeVideoSize, extraRatiosForModel, inferVideoRatio, isExtremeRatio, parseAspectRatio, parseVideoResolution, readVideoDimensions, VIDEO_SECONDS_MAX, VIDEO_SECONDS_MIN, videoRatioOptions } from "@workbench/lib/media-size";
 import { ArrowLeftRight } from "lucide-react";
 import { type AiConfig } from "@workbench/stores/use-config-store";
 import { CustomRatioInput } from "@workbench/components/image-settings-panel";
@@ -29,9 +29,11 @@ type VideoSettingsPanelProps = {
     theme: CanvasTheme;
     showTitle?: boolean;
     className?: string;
+    /** 当前视频模型（决定极端比例是否显示）；不传时取 config.model / config.videoModel。 */
+    model?: string;
 };
 
-export function VideoSettingsPanel({ config, onConfigChange, theme, showTitle = true, className = "w-[320px] space-y-4 rounded-2xl px-1 py-0.5" }: VideoSettingsPanelProps) {
+export function VideoSettingsPanel({ config, onConfigChange, theme, showTitle = true, model, className = "w-[320px] space-y-4 rounded-2xl px-1 py-0.5" }: VideoSettingsPanelProps) {
     const seconds = Number(clampVideoSeconds(config.videoSeconds || "6"));
     const videoMode = normalizeVideoModeValue(config.videoMode);
     const resolution = parseVideoResolution(config.vquality);
@@ -39,9 +41,29 @@ export function VideoSettingsPanel({ config, onConfigChange, theme, showTitle = 
     const dimensions = readVideoDimensions(config.videoSize || "auto", resolution, selectedRatio);
     const options = normalizeGenerationOptions(config.generationOptions);
     const resolutionList = visibleOptions(options.videoResolution.filter((option) => option.enabled), resolution);
-    const ratioEntries = options.videoRatio.map((option) => ({ ...option, ...(parseAspectRatio(option.value) ?? { width: 0, height: 0 }) }));
-    const ratioList = visibleOptions(ratioEntries.filter((option) => option.enabled), selectedRatio)
+    // 极端比例只在当前模型支持时显示（映射见 media-size 的 modelRatioSupport，视频暂无条目），通用预设与自定义比例不受影响。
+    const modelName = model || config.model || config.videoModel || "";
+    const extraRatios = extraRatiosForModel("video", modelName);
+    const ratioEntries = options.videoRatio
+        .filter((option) => option.enabled && (!isExtremeRatio(option.value) || extraRatios.includes(option.value)))
         .map((option) => ({ ...option, ...(parseAspectRatio(option.value) ?? { width: 0, height: 0 }) }));
+    for (const value of extraRatios) {
+        if (ratioEntries.some((option) => option.value === value)) continue;
+        if (options.videoRatio.some((option) => option.value === value && !option.enabled)) continue;
+        const entry = { value, label: value, enabled: true, ...(parseAspectRatio(value) ?? { width: 0, height: 0 }) };
+        const autoIndex = ratioEntries.findIndex((option) => option.value === "auto");
+        if (autoIndex >= 0) ratioEntries.splice(autoIndex, 0, entry);
+        else ratioEntries.push(entry);
+    }
+    const ratioList = visibleOptions(ratioEntries, selectedRatio)
+        .map((option) => ({ ...option, ...(parseAspectRatio(option.value) ?? { width: 0, height: 0 }) }));
+    // 切换模型（或打开面板）时若已选极端比例不被新模型支持，回退自动；面板内自定义输入的极端比例不触发回退。
+    const checkedModelRef = useRef<string | null>(null);
+    useEffect(() => {
+        if (checkedModelRef.current === modelName) return;
+        checkedModelRef.current = modelName;
+        if (isExtremeRatio(selectedRatio) && !extraRatios.includes(selectedRatio)) onConfigChange("videoSize", "auto");
+    }, [modelName, selectedRatio, extraRatios, onConfigChange]);
     const applySize = (nextResolution: string, ratio: string) => {
         onConfigChange("vquality", nextResolution);
         onConfigChange("videoSize", computeVideoSize(nextResolution, ratio));
