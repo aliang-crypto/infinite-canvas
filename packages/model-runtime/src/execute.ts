@@ -60,7 +60,10 @@ export function toModelError(error: unknown, proxied?: ScriptHost["proxied"]) {
     else if (status === 503) code = "MODEL_BUSY";
     else if (networkCode === "ECONNABORTED" || networkCode === "ETIMEDOUT") code = "MODEL_TIMEOUT";
     else if (axios.isAxiosError(error) && !error.response) code = "MODEL_NETWORK";
-    return new ModelExecutionError(code, getModelErrorMessage(response?.data) ?? (axios.isAxiosError(error) ? error.message : undefined));
+    // 脚本主动 throw 的普通 Error 是写给用户看的说明（如上游拦截原因），保留原文；
+    // SyntaxError/TypeError 等内部异常不展示，避免把程序错误当成模型报错。
+    const scriptMessage = error instanceof Error && error.constructor === Error && !Object.hasOwn(modelErrorMessages, message) ? message : undefined;
+    return new ModelExecutionError(code, getModelErrorMessage(response?.data) ?? (axios.isAxiosError(error) ? error.message : scriptMessage));
 }
 
 export function assertCallScript(saved: SavedCallScripts, call: ModelRun["call"], capability: ModelCapability) {
