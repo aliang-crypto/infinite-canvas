@@ -1,8 +1,7 @@
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
-import { BookOpen, Bot, Keyboard, Settings2 } from "lucide-react";
+import { Bot, Keyboard, Settings2 } from "lucide-react";
 import { applicationActions } from "@infinite-canvas/plugin-sdk/builtin";
 import { AnimatedThemeToggler } from "@workbench/components/ui/animated-theme-toggler";
-import { DOCS_URL } from "@workbench/constant/env";
 import { canvasThemes } from "@workbench/lib/canvas-theme";
 import { hostActions } from "@workbench/lib/canvas/host-actions";
 import { builtinPlugin } from "@workbench/lib/plugins/registry";
@@ -27,7 +26,6 @@ export function registerBuiltinApplicationActions() {
                 const themeTitle = theme === "dark" ? "切换到浅色主题" : "切换到深色主题";
                 const canvasScope = target.canvasScope;
                 return [
-                    { id: "builtin:docs", type: "external", title: "文档", icon: <BookOpen className="size-4" />, href: DOCS_URL },
                     { id: "builtin:config", type: "action", title: "配置", icon: <Settings2 className="size-4" />, hidden: !target.showConfig, run: () => {
                         ctx.scope.signal.throwIfAborted();
                         useConfigStore.getState().openConfigDialog(false);
