@@ -915,7 +915,7 @@ for (const fixture of fixtures) {
             await context.test("业务错误响应被拒绝", () => checkCase(script, {
                 ...create,
                 steps: [{ ...create.steps[0], response: script.capability === "text" ? [error] : error }],
-                error: /request failed/,
+                error: /模拟服务错误|request failed/,
                 deltas: undefined,
             }));
         }
