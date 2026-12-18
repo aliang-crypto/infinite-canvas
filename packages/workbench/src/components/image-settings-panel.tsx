@@ -1,10 +1,10 @@
 import { generationLevelLabels } from "@workbench/constant/labels";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Switch } from "@infinite-canvas/plugin-sdk/ui/switch";
 
 import { type CanvasTheme } from "@workbench/lib/canvas-theme";
 import { normalizeGenerationOptions, visibleOptions } from "@workbench/lib/generation-options";
-import { computeMediaSize, extraRatiosForModel, inferMediaRatio, inferMediaScale, isExtremeRatio, mediaRatioOptions, mediaScaleOptions, parseAspectRatio, readMediaDimensions } from "@workbench/lib/media-size";
+import { computeMediaSize, inferMediaRatio, inferMediaScale, mediaRatioOptions, mediaScaleOptions, parseAspectRatio, readMediaDimensions } from "@workbench/lib/media-size";
 import { ArrowLeftRight } from "lucide-react";
 import type { AiConfig } from "@workbench/stores/use-config-store";
 
@@ -29,11 +29,9 @@ type ImageSettingsPanelProps = {
     className?: string;
     /** 固定宽高比时只保留质量、分辨率与透明背景。 */
     fixedRatio?: string;
-    /** 当前生图模型（决定极端比例是否显示）；不传时取 config.model / config.imageModel。 */
-    model?: string;
 };
 
-export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = true, fixedRatio, model, className = "w-[320px] space-y-4 rounded-2xl px-1 py-0.5" }: ImageSettingsPanelProps) {
+export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = true, fixedRatio, className = "w-[320px] space-y-4 rounded-2xl px-1 py-0.5" }: ImageSettingsPanelProps) {
     const [snapDimensionToStep, setSnapDimensionToStep] = useState(true);
     const quality = config.quality || "auto";
     const count = Math.max(1, Math.floor(Math.abs(Number(config.count)) || 1));
@@ -45,29 +43,9 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
     const options = normalizeGenerationOptions(config.generationOptions);
     const qualityList = visibleOptions(options.quality.filter((option) => option.enabled), quality);
     const scaleList = visibleOptions(options.imageScale.filter((option) => option.enabled), selectedScale);
-    // 极端比例只在当前模型支持时显示（映射见 media-size 的 modelRatioSupport），通用预设与自定义比例不受影响。
-    const modelName = model || config.model || config.imageModel || "";
-    const extraRatios = extraRatiosForModel("image", modelName);
-    const ratioEntries = options.imageRatio
-        .filter((option) => option.enabled && (!isExtremeRatio(option.value) || extraRatios.includes(option.value)))
+    const ratioEntries = options.imageRatio.map((option) => ({ ...option, ...(parseAspectRatio(option.value) ?? { width: 0, height: 0 }) }));
+    const ratioList = visibleOptions(ratioEntries.filter((option) => option.enabled), selectedRatio)
         .map((option) => ({ ...option, ...(parseAspectRatio(option.value) ?? { width: 0, height: 0 }) }));
-    for (const value of extraRatios) {
-        if (ratioEntries.some((option) => option.value === value)) continue;
-        if (options.imageRatio.some((option) => option.value === value && !option.enabled)) continue;
-        const entry = { value, label: value, enabled: true, ...(parseAspectRatio(value) ?? { width: 0, height: 0 }) };
-        const autoIndex = ratioEntries.findIndex((option) => option.value === "auto");
-        if (autoIndex >= 0) ratioEntries.splice(autoIndex, 0, entry);
-        else ratioEntries.push(entry);
-    }
-    const ratioList = visibleOptions(ratioEntries, selectedRatio)
-        .map((option) => ({ ...option, ...(parseAspectRatio(option.value) ?? { width: 0, height: 0 }) }));
-    // 切换模型（或打开面板）时若已选极端比例不被新模型支持，回退自动；面板内自定义输入的极端比例不触发回退。
-    const checkedModelRef = useRef<string | null>(null);
-    useEffect(() => {
-        if (checkedModelRef.current === modelName) return;
-        checkedModelRef.current = modelName;
-        if (!fixedRatio && isExtremeRatio(selectedRatio) && !extraRatios.includes(selectedRatio)) onConfigChange("size", "auto");
-    }, [modelName, selectedRatio, extraRatios, fixedRatio, onConfigChange]);
     const countList = visibleOptions(options.imageCount.filter((option) => option.enabled), String(count))
         .map((option) => option.label === option.value ? { ...option, label: `${option.value} 张` } : option)
         .sort((a, b) => Number(a.value) - Number(b.value));
@@ -147,7 +125,6 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
                             </button>
                         ))}
                     </div>
-                    <CustomRatioInput theme={theme} currentRatio={selectedRatio} onApply={selectRatio} />
                 </div>}
             <div className="flex items-center gap-3">
                 <div className="shrink-0"><SettingTitle color={theme.node.muted}>透明背景</SettingTitle></div>
@@ -257,33 +234,4 @@ function SettingTitle({ children, color }: { children: string; color: string }) 
 
 function alignDimension(value: number, enabled: boolean) {
     return enabled ? Math.ceil(value / DIMENSION_STEP) * DIMENSION_STEP : value;
-}
-
-export function CustomRatioInput({ theme, currentRatio, onApply }: { theme: CanvasTheme; currentRatio: string; onApply: (ratio: string) => void }) {
-    const parsed = parseAspectRatio(currentRatio);
-    const [width, setWidth] = useState("");
-    const [height, setHeight] = useState("");
-    const apply = () => {
-        const w = Number(width);
-        const h = Number(height);
-        if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return;
-        if (Number.isInteger(w) && Number.isInteger(h)) {
-            let divisor = w;
-            let remainder = h;
-            while (remainder) [divisor, remainder] = [remainder, divisor % remainder];
-            onApply(`${w / divisor}:${h / divisor}`);
-        } else {
-            onApply(`${w}:${h}`);
-        }
-    };
-    const inputClass = "h-9 min-w-0 flex-1 rounded-xl px-2 text-center text-sm outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none";
-    return (
-        <div className="flex items-center gap-2" onMouseDown={(event) => event.stopPropagation()}>
-            <span className="shrink-0 text-xs font-medium" style={{ color: theme.node.muted }}>自定义比例</span>
-            <input type="number" min={0} step="any" aria-label="自定义比例宽" placeholder={parsed ? String(parsed.width) : "宽"} value={width} onChange={(event) => setWidth(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") apply(); }} className={inputClass} style={{ background: theme.node.fill, color: theme.node.text }} />
-            <span style={{ color: theme.node.muted }}>:</span>
-            <input type="number" min={0} step="any" aria-label="自定义比例高" placeholder={parsed ? String(parsed.height) : "高"} value={height} onChange={(event) => setHeight(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") apply(); }} className={inputClass} style={{ background: theme.node.fill, color: theme.node.text }} />
-            <button type="button" onClick={apply} className="h-9 shrink-0 cursor-pointer rounded-full border px-3 text-sm transition hover:opacity-80" style={{ borderColor: theme.node.stroke, color: theme.node.text }}>应用</button>
-        </div>
-    );
 }

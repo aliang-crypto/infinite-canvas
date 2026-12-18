@@ -10,38 +10,11 @@ export const geminiScripts: CallScript[] = [
         capability: "image",
         source: createCallScriptSource("image", String.raw`const { model, prompt, images, baseUrl, apiKey, options, utils } = params;
 const root = baseUrl.replace(/\/+$/, "").replace(/\/v1(?:beta)?$/, "") + "/v1beta";
-// 参考图过大时浏览器直连上传极慢甚至卡死：长边压到 2048 并转 JPEG，小图原样发送。
-async function shrinkReference(dataUrl) {
-    if (typeof document === "undefined" || dataUrl.length < 2000000) {
-        return dataUrl;
-    }
-    try {
-        const img = new Image();
-        await new Promise((resolve, reject) => {
-            img.onload = resolve;
-            img.onerror = reject;
-            img.src = dataUrl;
-        });
-        const scale = Math.min(1, 2048 / Math.max(img.naturalWidth, img.naturalHeight));
-        if (scale === 1 && dataUrl.length < 4000000) {
-            return dataUrl;
-        }
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
-        canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
-        canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
-        const shrunk = canvas.toDataURL("image/jpeg", 0.85);
-        console.info("[gemini-image] 参考图已压缩", Math.round(dataUrl.length / 1024) + "KB -> " + Math.round(shrunk.length / 1024) + "KB");
-        return shrunk;
-    } catch {
-        return dataUrl;
-    }
-}
 const parts = [
     { text: prompt },
     ...(await Promise.all(
         images.map(async (image) => {
-            const [header, data] = (await shrinkReference(await utils.toDataUrl(image))).split(",");
+            const [header, data] = (await utils.toDataUrl(image)).split(",");
             return {
                 inlineData: {
                     mimeType: header.slice(5, -7),
@@ -52,32 +25,24 @@ const parts = [
     )),
 ];
 const { count, ratio, resolution, size } = options;
+const supportedRatios = ["1:1", "1:4", "1:8", "2:3", "3:2", "3:4", "4:1", "4:3", "4:5", "5:4", "8:1", "9:16", "16:9", "21:9"];
 let aspectRatio;
 if (ratio) {
     const [width, height] = ratio.split(":").map(Number);
-    if (width > 0 && height > 0) {
-        if (Number.isInteger(width) && Number.isInteger(height)) {
-            let divisor = width;
-            let remainder = height;
-            while (remainder) {
-                [divisor, remainder] = [remainder, divisor % remainder];
-            }
-            aspectRatio = width / divisor + ":" + height / divisor;
-        } else {
-            aspectRatio = ratio;
-        }
-    }
+    const target = width / height;
+    aspectRatio = supportedRatios.reduce((best, item) => {
+        const [currentWidth, currentHeight] = item.split(":").map(Number);
+        const [bestWidth, bestHeight] = best.split(":").map(Number);
+        return Math.abs(currentWidth / currentHeight - target) < Math.abs(bestWidth / bestHeight - target) ? item : best;
+    });
 }
 let imageSize = resolution;
 if (!imageSize && size) {
     const edge = Math.max(...size.split("x").map(Number));
     imageSize = edge <= 768 ? "512" : edge <= 1536 ? "1K" : edge <= 3072 ? "2K" : "4K";
 }
-const startedAt = Date.now();
-console.info("[gemini-image] 请求发送", { model, aspectRatio, imageSize, count, referenceKB: parts.slice(1).map((part) => Math.round(part.inlineData.data.length / 1024)) });
 const results = await Promise.all(
     Array.from({ length: count }, async () => {
-        let lastLogged = 0;
         const data = await utils.request({
             method: "post",
             url:
@@ -86,14 +51,7 @@ const results = await Promise.all(
                 encodeURIComponent(model.replace(/^models\//, "")) +
                 ":generateContent",
             headers: { "x-goog-api-key": apiKey },
-            timeout: 240000,
-            onUploadProgress: (event) => {
-                const percent = event.total ? Math.floor((event.loaded / event.total) * 100) : 0;
-                if (percent >= lastLogged + 25) {
-                    lastLogged = percent;
-                    console.info("[gemini-image] 上传进度 " + percent + "%，已等待 " + Math.round((Date.now() - startedAt) / 1000) + "s");
-                }
-            },
+            timeout: 600000,
             data: {
                 contents: [
                     {
@@ -110,13 +68,11 @@ const results = await Promise.all(
                 },
             },
         });
-        console.info("[gemini-image] 上游已返回，耗时 " + Math.round((Date.now() - startedAt) / 1000) + "s");
         if (data.error || data.promptFeedback?.blockReason) {
-            throw new Error(data.error?.message || "请求被模型拦截：" + data.promptFeedback.blockReason);
+            throw new Error("image request failed");
         }
-        const candidates = data.candidates || [];
-        const generated = candidates
-            .flatMap((candidate) => candidate.content?.parts || [])
+        return data.candidates
+            .flatMap((candidate) => candidate.content.parts)
             .flatMap((part) => {
                 const inline = part.inlineData || part.inline_data;
                 if (inline) {
@@ -129,21 +85,6 @@ const results = await Promise.all(
                 }
                 return part.fileData?.fileUri ? [part.fileData.fileUri] : [];
             });
-        if (!generated.length) {
-            const reason = candidates.map((candidate) => candidate.finishReason).filter(Boolean).join("、");
-            const text = candidates
-                .flatMap((candidate) => candidate.content?.parts || [])
-                .map((part) => part.text)
-                .filter(Boolean)
-                .join(" ")
-                .slice(0, 300);
-            throw new Error(
-                "模型未返回图片" +
-                    (reason ? "（finishReason: " + reason + "）" : "") +
-                    (text ? "：" + text : aspectRatio ? "，比例 " + aspectRatio + "，请换比例或换模型重试" : ""),
-            );
-        }
-        return generated;
     }),
 );
 return results.flat();`),
