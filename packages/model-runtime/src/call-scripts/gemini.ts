@@ -56,7 +56,7 @@ const results = await Promise.all(
                 encodeURIComponent(model.replace(/^models\//, "")) +
                 ":generateContent",
             headers: { "x-goog-api-key": apiKey },
-            timeout: 600000,
+            timeout: 240000,
             data: {
                 contents: [
                     {
@@ -74,7 +74,10 @@ const results = await Promise.all(
             },
         });
         if (data.error || data.promptFeedback?.blockReason) {
-            throw new Error("image request failed");
+            throw new Error(data.error?.message || "请求被模型拦截：" + data.promptFeedback.blockReason);
+        }
+        if (!data.candidates?.length) {
+            throw new Error("模型未返回图片" + (aspectRatio ? "（比例 " + aspectRatio + "，该模型可能不支持此比例，请换比例或换模型重试）" : ""));
         }
         return data.candidates
             .flatMap((candidate) => candidate.content.parts)
@@ -92,7 +95,11 @@ const results = await Promise.all(
             });
     }),
 );
-return results.flat();`),
+const images = results.flat();
+if (!images.length) {
+    throw new Error("模型未返回图片" + (aspectRatio ? "（比例 " + aspectRatio + "，该模型可能不支持此比例，请换比例或换模型重试）" : ""));
+}
+return images;`),
     },
     {
         id: "gemini-text",
