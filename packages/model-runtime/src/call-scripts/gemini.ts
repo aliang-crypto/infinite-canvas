@@ -10,11 +10,38 @@ export const geminiScripts: CallScript[] = [
         capability: "image",
         source: createCallScriptSource("image", String.raw`const { model, prompt, images, baseUrl, apiKey, options, utils } = params;
 const root = baseUrl.replace(/\/+$/, "").replace(/\/v1(?:beta)?$/, "") + "/v1beta";
+// 参考图过大时浏览器直连上传极慢甚至卡死：长边压到 2048 并转 JPEG，小图原样发送。
+async function shrinkReference(dataUrl) {
+    if (typeof document === "undefined" || dataUrl.length < 2000000) {
+        return dataUrl;
+    }
+    try {
+        const img = new Image();
+        await new Promise((resolve, reject) => {
+            img.onload = resolve;
+            img.onerror = reject;
+            img.src = dataUrl;
+        });
+        const scale = Math.min(1, 2048 / Math.max(img.naturalWidth, img.naturalHeight));
+        if (scale === 1 && dataUrl.length < 4000000) {
+            return dataUrl;
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+        canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+        const shrunk = canvas.toDataURL("image/jpeg", 0.85);
+        console.info("[gemini-image] 参考图已压缩", Math.round(dataUrl.length / 1024) + "KB -> " + Math.round(shrunk.length / 1024) + "KB");
+        return shrunk;
+    } catch {
+        return dataUrl;
+    }
+}
 const parts = [
     { text: prompt },
     ...(await Promise.all(
         images.map(async (image) => {
-            const [header, data] = (await utils.toDataUrl(image)).split(",");
+            const [header, data] = (await shrinkReference(await utils.toDataUrl(image))).split(",");
             return {
                 inlineData: {
                     mimeType: header.slice(5, -7),
@@ -46,8 +73,11 @@ if (!imageSize && size) {
     const edge = Math.max(...size.split("x").map(Number));
     imageSize = edge <= 768 ? "512" : edge <= 1536 ? "1K" : edge <= 3072 ? "2K" : "4K";
 }
+const startedAt = Date.now();
+console.info("[gemini-image] 请求发送", { model, aspectRatio, imageSize, count, referenceKB: parts.slice(1).map((part) => Math.round(part.inlineData.data.length / 1024)) });
 const results = await Promise.all(
     Array.from({ length: count }, async () => {
+        let lastLogged = 0;
         const data = await utils.request({
             method: "post",
             url:
@@ -57,6 +87,13 @@ const results = await Promise.all(
                 ":generateContent",
             headers: { "x-goog-api-key": apiKey },
             timeout: 240000,
+            onUploadProgress: (event) => {
+                const percent = event.total ? Math.floor((event.loaded / event.total) * 100) : 0;
+                if (percent >= lastLogged + 25) {
+                    lastLogged = percent;
+                    console.info("[gemini-image] 上传进度 " + percent + "%，已等待 " + Math.round((Date.now() - startedAt) / 1000) + "s");
+                }
+            },
             data: {
                 contents: [
                     {
@@ -73,6 +110,7 @@ const results = await Promise.all(
                 },
             },
         });
+        console.info("[gemini-image] 上游已返回，耗时 " + Math.round((Date.now() - startedAt) / 1000) + "s");
         if (data.error || data.promptFeedback?.blockReason) {
             throw new Error(data.error?.message || "请求被模型拦截：" + data.promptFeedback.blockReason);
         }

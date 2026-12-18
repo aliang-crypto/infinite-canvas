@@ -67,7 +67,7 @@ export function ImageContent({ ctx }: CanvasNodeContentProps) {
     if (!isBatchRoot && node.metadata?.status === "loading") content = (
         <div className="flex h-full w-full flex-col items-center justify-center gap-3" style={{ color: theme.node.activeStroke }}>
             <div className="size-10 animate-spin rounded-full border-2" style={{ borderColor: theme.node.stroke, borderTopColor: theme.node.activeStroke }} />
-            <span className="text-[10px] tracking-[0.2em]">生成中</span>
+            <GeneratingLabel />
         </div>
     );
     else if (!isBatchRoot && node.metadata?.status === "error") content = (
@@ -215,6 +215,17 @@ function BatchImageFailureActions({ placement, onRetry, onDelete }: { placement:
     );
 }
 
+/** 生成中标签带已等待秒数，方便判断是慢还是卡死（上游超时 240 秒会报错）。 */
+function GeneratingLabel() {
+    const [seconds, setSeconds] = useState(0);
+    useEffect(() => {
+        const startedAt = Date.now();
+        const timer = setInterval(() => setSeconds(Math.floor((Date.now() - startedAt) / 1000)), 1000);
+        return () => clearInterval(timer);
+    }, []);
+    return <span className="text-[10px] tracking-[0.2em]">生成中{seconds >= 5 ? ` · 已等待 ${seconds}s` : ""}</span>;
+}
+
 function ImageSlotStatus({ image }: { image?: ImageSlot }) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
 
@@ -222,7 +233,7 @@ function ImageSlotStatus({ image }: { image?: ImageSlot }) {
     return (
         <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-6 text-center" style={{ background: theme.node.fill, color: failed ? theme.node.text : theme.node.activeStroke }}>
             {failed ? <span className="text-xs leading-5">{image.errorDetails || "生成失败"}</span> : <div className="size-10 animate-spin rounded-full border-2" style={{ borderColor: theme.node.stroke, borderTopColor: theme.node.activeStroke }} />}
-            {!failed ? <span className="text-[10px] tracking-[0.2em]">生成中</span> : null}
+            {!failed ? <GeneratingLabel /> : null}
         </div>
     );
 }
