@@ -85,7 +85,9 @@ export function normalizeGenerationOptions(value?: Partial<GenerationOptions> | 
                 const current = byValue.get(option.value);
                 return { value: option.value, label: current?.label || option.label, enabled: current?.enabled !== false };
             });
-            for (const entry of saved) if (!options.some((option) => option.value === entry.value)) options.push(entry);
+            // 极端比例已回滚：旧版本写入本地偏好的 4:1 等条目不再带回面板。
+            const retiredRatios = key === "imageRatio" || key === "videoRatio" ? ["4:1", "1:4", "8:1", "1:8"] : [];
+            for (const entry of saved) if (!retiredRatios.includes(entry.value) && !options.some((option) => option.value === entry.value)) options.push(entry);
             if (!options.some((option) => option.enabled)) options[0] = { ...options[0], enabled: true };
             return [category, options];
         }),
